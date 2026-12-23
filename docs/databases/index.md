@@ -1,31 +1,123 @@
 # Собеседования по Базам Данных (SQL)
 
 ## Задача 1: Сложный JOIN с фильтрацией по дате и условиям (Ozon) {#task-001-sql-join-date-filter}
-**Видео:** [Golang Interview at OZON - Technical Screening for 400k](https://www.youtube.com/watch?v=TXh6ociaJJ4)
+**Источник:** [Golang Interview at OZON - Technical Screening for 400k](https://www.youtube.com/watch?v=TXh6ociaJJ4)
 **Категория:** SQL
 **Популярная:** 1
 
 ### Условие
-Даны таблицы покупок (`Purchases`) и банов пользователей (`Banlist`). Нужно написать SQL-запрос, который выведет уникальные комбинации пользователя (`user_id`) и ID товара (`sku`) для всех покупок, но **только те, которые совершены пользователями до того, как их забанили** (или если они вообще не были забанены). Результат отсортировать сначала по имени пользователя, потом по SKU.
-Дополнительный вопрос от ментора: Чем отличается `LEFT JOIN` от `INNER JOIN` (обычного `JOIN`) и почему в данной задаче используется именно `LEFT JOIN`?
+Есть база со следующей схемой данных:
+
+```text
+// user
+id | firstname | lastname | birth
+1  | Ivan      | Petrov   | 1996-05-01
+2  | Anna      | Petrova  | 1999-06-01
+3  | Anna      | Petrova  | 1990-10-02
+
+// purchase
+sku | price | user_id | date
+1   | 5500  | 1       | 2021-02-15
+1   | 5700  | 1       | 2021-01-15
+2   | 4000  | 1       | 2021-02-14
+3   | 8000  | 2       | 2021-03-01
+4   | 400   | 2       | 2021-03-02
+
+// ban_list
+user_id | date_from
+1       | 2021-03-08
+```
+
+**Задания:**
+1. Вывести уникальные комбинации пользователя и `sku` товара для всех покупок, совершённых пользователями до того, как их забанили (или если они не забанены). Отсортировать сначала по имени пользователя (`firstname`), затем по `sku`.
+2. Найти пользователей, которые совершили покупок на сумму больше 5000р. Вывести их данные в формате: `id пользователя | имя | фамилия | сумма покупок`.
 
 ### Решение кандидата
-Кандидат использует `SELECT DISTINCT user_id, sku` для получения уникальных комбинаций. Для соединения таблиц он применяет `LEFT JOIN` таблицы `Banlist`, объясняя это тем, что пользователь может вообще не присутствовать в таблице банов (тогда поля будут `NULL`).
-В `WHERE` добавляется условие: либо пользователь не в банлисте (`Banlist.id IS NULL`), либо дата покупки меньше даты бана.
+Кандидат использует `SELECT DISTINCT user_id, sku` для получения уникальных комбинаций. Для соединения таблиц он применяет `LEFT JOIN` таблицы `ban_list`, объясняя это тем, что пользователь может вообще не присутствовать в таблице банов (тогда поля будут `NULL`).
+В `WHERE` добавляется условие: либо пользователь не в банлисте (`ban_list.user_id IS NULL`), либо дата покупки меньше даты бана (`purchase.date < ban_list.date_from`).
 
 Кандидат отлично объясняет разницу между джоинами: `JOIN` (INNER) работает как пересечение множеств, а `LEFT JOIN` берет все записи из левой таблицы и подставляет `NULL`, если в правой таблице нет совпадений.
 
 ### Эталонное решение (AI)
-**Запрос:**
+#### 1. Краткий анализ задачи
+
+**Time Complexity:**
+- O(n log n) для сортировки результатов
+- O(n * m) для JOIN операций, где n - количество записей в основной таблице, m - в связанной
+
+**Space Complexity:**
+- O(n) для хранения промежуточных результатов JOIN операций
+- O(k) для финального результата, где k - количество уникальных комбинаций
+
+#### 2. Оптимальный код решения
+
+### Задание 1: Уникальные комбинации пользователя и SKU
+
 ```sql
-SELECT DISTINCT p.user_id, p.sku
-FROM Purchases p
-LEFT JOIN Banlist b ON p.user_id = b.user_id
-WHERE b.user_id IS NULL OR p.purchase_date < b.ban_date
-ORDER BY p.user_name, p.sku;
+SELECT DISTINCT u.firstname, u.lastname, p.sku
+FROM user u
+INNER JOIN purchase p ON u.id = p.user_id
+LEFT JOIN ban_list bl ON u.id = bl.user_id
+WHERE bl.user_id IS NULL 
+   OR p.date < bl.date_from
+ORDER BY u.firstname, p.sku;
 ```
-**Почему `LEFT JOIN`:** 
-`INNER JOIN` отсекает строки из левой таблицы, если для них нет совпадений в правой. Если бы мы использовали `INNER JOIN`, запрос вернул бы покупки **только забаненных** пользователей. `LEFT JOIN` сохраняет все покупки добропорядочных пользователей (проставляя `NULL` в колонки банлиста), что позволяет нам легко отфильтровать их через `b.user_id IS NULL`.
+
+### Задание 2: Пользователи с суммой покупок > 5000р
+
+```sql
+SELECT u.id, u.firstname, u.lastname, SUM(p.price) as total_amount
+FROM user u
+INNER JOIN purchase p ON u.id = p.user_id
+GROUP BY u.id, u.firstname, u.lastname
+HAVING SUM(p.price) > 5000
+ORDER BY u.id;
+```
+
+#### 3. Детальное объяснение алгоритма
+
+### Задание 1 - Обоснование подхода:
+
+1. **INNER JOIN** между `user` и `purchase` - получаем все покупки с данными пользователей
+2. **LEFT JOIN** с `ban_list` - присоединяем информацию о банах (может отсутствовать)
+3. **WHERE условие** с двумя частями:
+   - `bl.user_id IS NULL` - пользователь не забанен
+   - `p.date < bl.date_from` - покупка была до бана
+4. **DISTINCT** - убираем дубликаты комбинаций пользователь-товар
+5. **ORDER BY** - сортировка по имени, затем по SKU
+
+### Задание 2 - Обоснование подхода:
+
+1. **INNER JOIN** - связываем пользователей с их покупками
+2. **GROUP BY** - группируем по пользователю для агрегации
+3. **SUM(p.price)** - суммируем стоимость покупок каждого пользователя
+4. **HAVING** - фильтруем группы по сумме (используем HAVING, а не WHERE, так как фильтруем по агрегатной функции)
+
+### Ключевые преимущества решения:
+
+- **Эффективность**: Минимальное количество проходов по данным
+- **Читаемость**: Логичная структура запросов
+- **Корректность**: Правильная обработка NULL значений в ban_list
+- **Оптимизация**: Использование индексов на полях связи (id, user_id) для быстрых JOIN операций
+
+### Результаты выполнения:
+
+**Задание 1:**
+```
+firstname | lastname | sku
+Anna      | Petrova  | 3
+Anna      | Petrova  | 4
+Ivan      | Petrov   | 1
+Ivan      | Petrov   | 2
+```
+
+**Задание 2:**
+```
+id | firstname | lastname | total_amount
+1  | Ivan      | Petrov   | 15200
+2  | Anna      | Petrova  | 8400
+```
+
 
 
 ## Задача 2: Хранение аналитической статистики: OLTP счетчики vs OLAP append-only {#task-002-dotnet-architecture-oltp-vs-olap}
@@ -86,7 +178,110 @@ UPDATE AdminStats SET Count = Count + 1 WHERE AdminId = @adminId
 ### Решение кандидата
 Кандидат написал: SELECT * FROM employes ORDER BY salary DESC; SELECT SUM(salary) AS total_salary FROM employes; SELECT MAX(salary) FROM employes GROUP BY age; SELECT name, age FROM employes WHERE age >= 27; COUNT(DISTINCT salary).
 ### Эталонное решение (AI)
-SELECT * FROM employees ORDER BY salary DESC; SELECT SUM(salary) AS total_salary FROM employees; SELECT age, MAX(salary) AS max_salary FROM employees GROUP BY age; SELECT name, age FROM employees WHERE age >= 27; SELECT COUNT(DISTINCT salary) AS distinct_salaries FROM employees.
+Для наглядности представим, что в таблице `employees` лежат такие данные (специально добавим дубль зарплаты и `NULL`, чтобы сразу увидеть важные нюансы SQL):
+
+| id | name | age | salary |
+|---|---|---|---|
+| 1 | Алиса | 25 | 120000 |
+| 2 | Боб | 27 | 150000 |
+| 3 | Чарли | 27 | 120000 |
+| 4 | Диана | 32 | 200000 |
+| 5 | Егор | 32 | `NULL` |
+
+> **Замечания к ответу кандидата:** во всех запросах кандидат опечатался в имени таблицы (`employes` вместо `employees`), в 3-м запросе забыл вывести колонку `age` (получились бы «голые» числа без привязки к возрасту), а 5-й запрос написал фрагментом `COUNT(DISTINCT salary)` без `SELECT ... FROM employees`.
+
+#### 1. Сортировка по зарплате по убыванию
+
+```sql
+SELECT id, name, age, salary
+FROM employees
+ORDER BY salary DESC NULLS LAST;
+```
+
+**Результат:** Диана (`200000`) → Боб (`150000`) → Алиса (`120000`) → Чарли (`120000`) → Егор (`NULL`).
+
+- `DESC` сортирует от большего к меньшему (`ASC` — по возрастанию, по умолчанию).
+- **Подвох на собеседовании (PostgreSQL):** при `ORDER BY salary DESC` строки с `NULL` по умолчанию улетают **в самый верх** результата! Добавление `NULLS LAST` (в PostgreSQL/Oracle) гарантирует, что сотрудники без указанной зарплаты останутся внизу.
+
+#### 2. Сумма всех зарплат
+
+```sql
+SELECT COALESCE(SUM(salary), 0) AS total_salary
+FROM employees;
+```
+
+**Результат:** `590000` (`120000 + 150000 + 120000 + 200000`).
+
+- Агрегатная функция `SUM()` автоматически **игнорирует `NULL`**.
+- **Зачем `COALESCE(..., 0)`:** если таблица окажется пустой (или у всех `salary IS NULL`), голый `SUM(salary)` вернёт `NULL`, а `COALESCE` безопасно подменит его на `0`.
+
+#### 3. Максимальная зарплата внутри каждой группы по возрасту
+
+```sql
+SELECT
+    age,
+    MAX(salary) AS max_salary
+FROM employees
+GROUP BY age
+ORDER BY age;
+```
+
+**Результат:**
+
+| age | max_salary |
+|---|---|
+| 25 | 120000 |
+| 27 | 150000 |
+| 32 | 200000 |
+
+- `GROUP BY age` складывает строки с одинаковым возрастом в «корзины», а `MAX(salary)` находит максимум внутри каждой корзины.
+- **Важное правило SQL:** любая колонка в `SELECT`, которая не обёрнута в агрегатную функцию (`MAX`, `SUM`, `COUNT` и т. д.), обязана быть указана в `GROUP BY`. И не забывайте выводить саму колонку группировки (`age`), иначе невозможно понять, к какой группе относится максимум.
+
+#### 4. Имя и возраст сотрудников 27 лет и старше
+
+```sql
+SELECT name, age
+FROM employees
+WHERE age >= 27;
+```
+
+**Результат:** Боб (`27`), Чарли (`27`), Диана (`32`), Егор (`32`).
+
+- Внимательно следим за граничным условием: «27 и старше» — это **включая** 27 (`>= 27`, а не строго `> 27`).
+- `WHERE` фильтрует отдельные строки **до** группировки и сортировки.
+
+#### 5. Количество разных (уникальных) зарплат
+
+```sql
+SELECT COUNT(DISTINCT salary) AS distinct_salaries
+FROM employees;
+```
+
+**Результат:** `3` (уникальные значения: `120000`, `150000`, `200000`).
+
+- `DISTINCT` внутри `COUNT(...)` отбрасывает дубликаты (две зарплаты по `120000` считаются за одну).
+- **Подвох с `NULL`:** `COUNT(column)` и `COUNT(DISTINCT column)` **не учитывают `NULL`** (Егор с `salary = NULL` в подсчёт не попал). В отличие от `COUNT(*)`, который считает вообще все строки таблицы.
+
+#### Бонус: логический порядок выполнения SQL-запроса
+
+Частый доп-вопрос на собеседовании: *«Почему в `ORDER BY` можно писать алиас из `SELECT`, а в `WHERE` — нельзя?»* Всё объясняет порядок, в котором СУБД логически исполняет запрос:
+
+```text
+1. FROM / JOIN  → берём таблицы и соединяем
+2. WHERE        → фильтруем исходные строки (алиасы из SELECT ещё не существуют!)
+3. GROUP BY     → схлопываем строки в группы
+4. HAVING       → фильтруем уже готовые группы (по агрегатам SUM/MAX/COUNT)
+5. SELECT       → вычисляем колонки и присваиваем алиасы (AS ...)
+6. DISTINCT     → убираем дубликаты строк
+7. ORDER BY     → сортируем итоговый результат (алиасы из SELECT уже доступны!)
+8. LIMIT        → обрезаем количество строк
+```
+
+#### Короткое резюме для ответа на собеседовании
+1. `ORDER BY salary DESC` сортирует по убыванию; в PostgreSQL полезно упомянуть `NULLS LAST`.
+2. Агрегатные функции (`SUM`, `MAX`, `COUNT(col)`) **игнорируют `NULL`**, а `COUNT(*)` считает все строки.
+3. При `GROUP BY age` обязательно выводите сам `age` в `SELECT`, иначе результат теряет смысл.
+4. `WHERE` фильтрует строки **до** группировки, а `HAVING` — группы **после** группировки.
 
 ## Задача 5: Вопрос: JOIN и виды соединений {#task-005-sql-join-types}
 **Источник:** [ЖЕСТКИЙ собес на Manual QA： 2 часа теории и задач! Реальное интервью тестировщика](https://www.youtube.com/watch?v=QtKN5w_YWr0)
@@ -108,71 +303,275 @@ INNER JOIN — только совпадения; LEFT JOIN — все из ле
 ### Эталонное решение (AI)
 SELECT e.name, o.start_date FROM offices o JOIN employees e ON e.id = o.employee_id WHERE o.office_name = 'Москва 1' AND o.end_date IS NULL; SELECT e.name FROM employees e LEFT JOIN offices o ON e.id = o.employee_id WHERE o.id IS NULL; или NOT EXISTS (SELECT 1 FROM offices o WHERE o.employee_id = e.id).
 
-## Задача 7: SQL: Авторы с суммарной выручкой более 500 000 рублей {#task-007-sql-authors-revenue-over-500k}
-**Источник:** [Решаю SQL задачи с собеседований в Сбербанк, Т-Банк и Альфа-Банк](https://www.youtube.com/watch?v=VfibihTVKE4)
+## Задача 7: SQL: Авторы с крупнейшим доходом (Альфа-Банк) {#task-007-sql-authors-revenue-over-500k}
+**Источник:** [Решаю SQL задачи с собеседований в Сбербанк, Т-Банк и Альфа-Банк (Solvit)](https://solvit.space/coding/2953)
+**Категория:** SQL
+**Сложность:** Легкая (Альфа-Банк)
 
 ### Условие
-Даны таблицы `authors`, `books`, `books_authors` (many-to-many). Нужно выбрать авторов, у которых суммарная стоимость всех проданных книг больше 500 000 рублей. В результате должны быть поля автора и суммарная выручка.
+Постройте SQL-запрос (PostgreSQL), чтобы отобрать всех авторов, у кого стоимость всех их проданных книг больше 500 000 рублей.
+
+**Схема данных:**
+```text
+// authors
+author_id   INT (PK)
+author_name VARCHAR
+country     VARCHAR
+
+// books
+book_id     INT (PK)
+book_name   VARCHAR
+isbn        VARCHAR
+cost        DECIMAL
+book_sold   INT
+
+// books_authors
+id          INT (PK)
+book_id     INT (FK -> books.book_id)
+author_id   INT (FK -> authors.author_id)
+```
+
+**Требования к результату:**
+Поля в результирующей таблице: `author_id`, `author_name`, `total_revenue`.
+
 ### Решение кандидата
-Кандидат сначала соединил таблицы `authors` -> `books_authors` -> `books`, попытался отфильтровать строки условием `WHERE books.cost * books.sold > 500000` и затем сгруппировал по автору. Ошибка: условие применялось к каждой книге, а не к суммарной выручке автора. После исправления перенёс проверку в `HAVING SUM(books.cost * books.sold) > 500000`.
-### Эталонное решение (AI)
+Кандидат написал следующий запрос:
+
 ```sql
 SELECT
-  a.author_id,
-  a.author_name,
-  SUM(b.cost * b.sold) AS total_revenue
+    a.author_id
+  , a.author_name
+  , sum(b.cost * b.book_sold) as total_revenue
 FROM authors a
 JOIN books_authors ba ON ba.author_id = a.author_id
 JOIN books b ON b.book_id = ba.book_id
+WHERE cost * book_sold > 500000
 GROUP BY a.author_id, a.author_name
-HAVING SUM(b.cost * b.sold) > 500000;
 ```
-Если нужно только список авторов без выручки, можно убрать `SUM` из `SELECT`, но `HAVING` остаётся.
 
-## Задача 8: SQL: Количество сотрудников по категориям зарплаты {#task-008-sql-employee-salary-count}
-**Источник:** [Решаю SQL задачи с собеседований в Сбербанк, Т-Банк и Альфа-Банк](https://www.youtube.com/watch?v=VfibihTVKE4)
+**Ошибка кандидата:** Кандидат применил фильтрацию `WHERE cost * book_sold > 500000`, которая отсекает отдельные книги до агрегации, вместо того чтобы проверять суммарную выручку автора `HAVING SUM(b.cost * b.book_sold) > 500000`.
 
-### Условие
-Дана таблица `employees` с полями `employee_id` и `income`. Нужно посчитать количество сотрудников в каждой категории: низкая зарплата < 20000, средняя от 20000 до 50000, высокая > 50000. В итоговой таблице должны присутствовать все категории, если сотрудников нет — 0. Отсортировать по убыванию количества.
-### Решение кандидата
-Кандидат сделал три отдельных запроса с `COUNT(*)` и литеральным названием категории, объединил их через `UNION ALL` и отсортировал по `count` по убыванию. Для средней категории использовал `BETWEEN 20000 AND 50000`, что эквивалентно `>= 20000 AND <= 50000`.
 ### Эталонное решение (AI)
+#### 1. Краткий анализ задачи
+
+**Временная сложность:** \(O(N + M + K)\), где \(N\) — авторы, \(M\) — книги, \(K\) — связи в `books_authors`.
+**Пространственная сложность:** \(O(K)\) для группировки и вычисления агрегатов.
+
+#### 2. Оптимальный код решения
+
 ```sql
-SELECT 'Низкая зарплата' AS category, COUNT(*) AS cnt
-FROM employees
-WHERE income < 20000
-UNION ALL
-SELECT 'Средняя зарплата', COUNT(*)
-FROM employees
-WHERE income BETWEEN 20000 AND 50000
-UNION ALL
-SELECT 'Высокая зарплата', COUNT(*)
-FROM employees
-WHERE income > 50000
-ORDER BY cnt DESC;
+SELECT 
+    a.author_id,
+    a.author_name,
+    SUM(b.cost * b.book_sold) AS total_revenue
+FROM authors a
+    JOIN books_authors ba ON a.author_id = ba.author_id
+    JOIN books b ON ba.book_id = b.book_id
+GROUP BY a.author_id, a.author_name
+HAVING SUM(b.cost * b.book_sold) > 500000
+ORDER BY total_revenue DESC;
 ```
-Альтернатива через `CASE WHEN` и `GROUP BY` требует гарантировать наличие всех категорий, например через `CROSS JOIN` со справочником категорий.
 
-## Задача 9: SQL: Имена пилотов старше 45 лет, летавших на пассажирских самолётах вместимостью более 30 {#task-009-sql-query-pilots-over-45-passenger-aircraft}
-**Источник:** [Решаю SQL задачи с собеседований в Сбербанк, Т-Банк и Альфа-Банк](https://www.youtube.com/watch?v=VfibihTVKE4)
+#### 3. Детальное объяснение решения
+
+1. **INNER JOIN**: Связываем таблицы `authors` $\to$ `books_authors` $\to$ `books` по соответствующим ключам `author_id` и `book_id`.
+2. **Агрегация и Вычисление**: Формула `b.cost * b.book_sold` вычисляет выручку по каждой книге, а `SUM(...)` суммирует ее по всем произведениям автора.
+3. **Фильтрация HAVING**: Условие `HAVING SUM(b.cost * b.book_sold) > 500000` проверяет общую выручку автора после группировки (`GROUP BY a.author_id, a.author_name`).
+4. **Оптимизация производительности**: На внешние ключи `books_authors(author_id)` и `books_authors(book_id)` рекомендуется повесить индексы для ускорения `JOIN`.
+
+## Задача 8: SQL: Зарплаты сотрудников (Сбер) {#task-008-sql-employee-salary-count}
+**Источник:** [Решаю SQL задачи с собеседований в Сбербанк, Т-Банк и Альфа-Банк (Solvit)](https://solvit.space/coding/2955)
+**Категория:** SQL
+**Сложность:** Средняя (Сбер)
 
 ### Условие
-Даны таблицы `pilots`, `aircraft`/`planes`, `flights`. Нужно вывести имена пилотов старше 45 лет, которые выполняли полёты на пассажирских самолётах вместимостью более 30 человек. В таблице `flights` есть `first_pilot_id` и `second_pilot_id`, поэтому пилот может быть связан с рейсом по любому из двух полей. Результат — уникальные имена.
+Дана таблица `employees_income`: `id` — уникальный ключ сотрудника, `income` — ежемесячная зарплата.
+
+```text
+// employees_income
+id     INT (PK)
+income INT
+```
+
+Необходимо подсчитать количество сотрудников в каждой из следующих категорий:
+- **"Низкая зарплата"**: Зарплата строго меньше 20 000.
+- **"Средняя зарплата"**: Зарплаты, попадающие в отрезок от 20 000 до 50 000 (включительно).
+- **"Высокая зарплата"**: Зарплата строго больше 50 000.
+
+**Требования:**
+1. В итоговой таблице **обязаны присутствовать все категории**. Если в категорию никто не попал, для неё выводится `0`.
+2. Поля в результирующей таблице: `category`, `count`.
+3. Результат необходимо отсортировать по убыванию `count`.
+
 ### Решение кандидата
-Кандидат соединил `pilots` с `flights` по условию `ON f.first_pilot_id = p.id OR f.second_pilot_id = p.id`, затем с таблицей самолётов по `plane_id`. Добавил условия `p.age > 45`, `capacity > 30` и признак пассажирского самолёта. Чтобы избежать дублей из-за двух пилотов в одном рейсе, использовал `DISTINCT`.
+На собеседовании кандидат начал писать отдельные блоки `SELECT` для каждой категории с `COUNT(*)`, планируя объединить их через `UNION ALL`:
+
+```sql
+SELECT
+    'Низкая зарплата' as category
+  , count(*) as count
+FROM employees_income
+WHERE income < 20000
+
+SELECT
+    'Средняя зарплата' as category
+  , count(*) as count
+FROM employees_income
+WHERE income BETWEEN 20000 AND 50000
+-- (не успел дописать UNION ALL и ветку для 'Высокая зарплата')
+ORDER BY count DESC
+```
+
+**Анализ решения кандидата:** Кандидат правильно выбрал идею фильтрации категорий, но не успел закончить соединение веток через `UNION ALL` и добавить третью категорию `income > 50000`. Кроме того, синтаксис `UNION ALL` с трех подзапросов 3 раза сканирует таблицу `employees_income`.
+
 ### Эталонное решение (AI)
+#### 1. Вариант A: Классический `UNION ALL` (Прямой подход)
+
+```sql
+SELECT 'Низкая зарплата' AS category, COUNT(*) AS count
+FROM employees_income
+WHERE income < 20000
+
+UNION ALL
+
+SELECT 'Средняя зарплата', COUNT(*)
+FROM employees_income
+WHERE income BETWEEN 20000 AND 50000
+
+UNION ALL
+
+SELECT 'Высокая зарплата', COUNT(*)
+FROM employees_income
+WHERE income > 50000
+
+ORDER BY count DESC;
+```
+
+#### 2. Вариант B: Один проход по таблице с `LEFT JOIN` по каркасу категорий (Оптимальный для больших данных)
+
+```sql
+SELECT 
+    c.category,
+    COUNT(e.id) AS count
+FROM (
+    SELECT 'Низкая зарплата' AS category
+    UNION ALL
+    SELECT 'Средняя зарплата'
+    UNION ALL
+    SELECT 'Высокая зарплата'
+) c
+LEFT JOIN employees_income e ON (
+    (c.category = 'Низкая зарплата' AND e.income < 20000) OR
+    (c.category = 'Средняя зарплата' AND e.income BETWEEN 20000 AND 50000) OR
+    (c.category = 'Высокая зарплата' AND e.income > 50000)
+)
+GROUP BY c.category
+ORDER BY count DESC;
+```
+
+#### 3. Детальное объяснение алгоритма
+
+1. **Гарантия присутствия всех категорий**: Использование `UNION ALL` со списком константных строк создает фиктивную таблицу `c` со всеми 3-мя категориями. За счет `LEFT JOIN` категории со значением `0` не исчезают из вывода.
+2. **Использование `COUNT(e.id)` вместо `COUNT(*)`**: При `LEFT JOIN` для отсутствующих записей `e.id` равен `NULL`. Функция `COUNT(e.id)` вернет `0`, тогда как `COUNT(*)` ошибочно посчитал бы `1`.
+3. **Границы отрезков**: Условие `BETWEEN 20000 AND 50000` включает границы (от 20 000 до 50 000). Ветки `< 20000` и `> 50000` строго исключают границы, избегая двойного учета.
+
+## Задача 9: SQL: Опытные пилоты на пассажирских рейсах (Т-Банк) {#task-009-sql-query-pilots-over-45-passenger-aircraft}
+**Источник:** [Решаю SQL задачи с собеседований в Сбербанк, Т-Банк и Альфа-Банк (Solvit)](https://solvit.space/coding/2994)
+**Категория:** SQL
+**Сложность:** Средняя (Т-Банк)
+
+### Условие
+Выведите имена всех пилотов старше 45 лет, которые выполняли полёты на пассажирских самолётах с вместимостью более 30 человек.
+
+**Схема данных:**
+```text
+// pilots
+pilot_id INT (PK)
+name     VARCHAR
+age      INT
+
+// planes
+plane_id  INT (PK)
+cargo_flg INT (0 = пассажирский, 1 = грузовой)
+quantity  INT (вместимость самолёта)
+
+// flights
+flight_id       INT (PK)
+first_pilot_id  INT (FK -> pilots.pilot_id)
+second_pilot_id INT (FK -> pilots.pilot_id)
+plane_id        INT (FK -> planes.plane_id)
+flight_dt       TIMESTAMP
+destination     VARCHAR
+```
+
+**Требование к результату:**
+Поля в результирующей таблице: `name` (уникальные имена пилотов).
+
+### Решение кандидата
+Кандидат написал следующий запрос:
+
+```sql
+SELECT
+    p.name
+FROM pilots p
+JOIN flights f
+    ON f.first_pilot_id = p.pilot_id
+    OR f.second_pilot_id = p.pilot_id
+JOIN planes pln ON pln.plane_id = f.plane_id
+WHERE age > 45 AND cargo_flg = 0 AND quantity > 30
+```
+
+**Ошибка кандидата:** Кандидат соединил таблицы по условию `ON f.first_pilot_id = p.pilot_id OR f.second_pilot_id = p.pilot_id`, но **забыл добавить `DISTINCT`** (или `GROUP BY`). Из-за этого пилоты, совершившие несколько полётов, будут дублироваться в итоговой таблице ровно столько раз, сколько полётов они совершили.
+
+### Эталонное решение (AI)
+#### 1. Краткий анализ задачи
+
+**Временная сложность:** \(O(N \cdot M \cdot K)\), где \(N\) — пилоты, \(M\) — рейсы, \(K\) — самолёты.
+**Пространственная сложность:** \(O(1)\) — дополнительная память используется только для промежуточного набора результатов.
+
+#### 2. Оптимальный код решения
+
+##### Вариант 1: Прямой JOIN с `DISTINCT`
+
 ```sql
 SELECT DISTINCT p.name
 FROM pilots p
-JOIN flights f
-  ON f.first_pilot_id = p.id
-  OR f.second_pilot_id = p.id
-JOIN aircraft a ON a.id = f.aircraft_id
-WHERE p.age > 45
-  AND a.capacity > 30
-  AND a.is_passenger = TRUE;
+JOIN flights f ON (f.first_pilot_id = p.pilot_id OR f.second_pilot_id = p.pilot_id)
+JOIN planes pln ON pln.plane_id = f.plane_id
+WHERE p.age > 45 
+  AND pln.cargo_flg = 0 
+  AND pln.quantity > 30;
 ```
-Если признак пассажирского самолёта хранится как `cargo_flag = 0`, условие можно заменить на `a.cargo_flag = 0`. Альтернатива — `UNION` двух `JOIN` по первому и второму пилоту.
+
+##### Вариант 2: Использование подзапроса с `UNION` (Эффективнее при наличии индексов)
+
+```sql
+SELECT DISTINCT p.name
+FROM pilots p
+WHERE p.age > 45
+  AND p.pilot_id IN (
+    SELECT first_pilot_id AS pilot_id
+    FROM flights f
+    JOIN planes pl ON f.plane_id = pl.plane_id
+    WHERE pl.cargo_flg = 0 AND pl.quantity > 30
+    
+    UNION
+    
+    SELECT second_pilot_id AS pilot_id
+    FROM flights f
+    JOIN planes pl ON f.plane_id = pl.plane_id
+    WHERE pl.cargo_flg = 0 AND pl.quantity > 30
+  );
+```
+
+#### 3. Детальное объяснение решения
+
+1. **Исключение дубликатов**: Обязательное использование `SELECT DISTINCT p.name` (или подзапроса `UNION`), так как пилот мог быть участником множества рейсов.
+2. **Связь экипажа**: Условие `ON (f.first_pilot_id = p.pilot_id OR f.second_pilot_id = p.pilot_id)` корректно учитывает обе роли пилота (первый пилот и второй пилот).
+3. **Фильтрация самолётов**:
+   - `cargo_flg = 0` — отбирает только пассажирские судна (`1` означает грузовой).
+   - `quantity > 30` — вместимость более 30 человек.
+   - `age > 45` — возраст пилота строго больше 45 лет.
 
 ## Задача 10: SQL: Средний возраст клиентов, купивших Smart Watch в 2024 году {#task-010-sql-query-average-age-smart-watch-2024}
 **Источник:** [Решаю SQL задачи с собеседований в Сбербанк, Т-Банк и Альфа-Банк](https://www.youtube.com/watch?v=VfibihTVKE4)
